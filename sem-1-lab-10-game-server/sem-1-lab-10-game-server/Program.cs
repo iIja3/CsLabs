@@ -3,54 +3,85 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+
 namespace lab10;
+
 public class Character
 {
     public string Login { get; }
-    public int Level { get; set; }
-    public int Health { get; set; }
+    public int Level { get; private set; }
+    public int Health { get; private set; }
     public bool IsOnline { get; set; }
 
-    public Character(string login,int level, int health, bool isOnline)
+    public Character(string login, int level, int health, bool isOnline)
     {
         if (string.IsNullOrWhiteSpace(login))
             throw new ArgumentException("Логин не может быть пустым.", nameof(login));
-        if (health < 0)
-            throw new ArgumentOutOfRangeException(nameof(health), "Здоровье не может быть меньше 1");
-        if (level < 1)
-            throw new ArgumentOutOfRangeException(nameof(level), "Опыт не может быть отрицательным.");
+
+        ValidateLevel(level);
+        ValidateHealth(health);
+
         Login = login;
         Level = level;
         Health = health;
         IsOnline = isOnline;
     }
+
+    internal void SetLevel(int level)
+    {
+        ValidateLevel(level);
+        Level = level;
+    }
+
+    internal void SetHealth(int health)
+    {
+        ValidateHealth(health);
+        Health = health;
+    }
+
+    private static void ValidateLevel(int level)
+    {
+        if (level < 1)
+            throw new ArgumentOutOfRangeException(nameof(level), "Уровень не может быть меньше 1.");
+    }
+
+    private static void ValidateHealth(int health)
+    {
+        if (health < 0)
+            throw new ArgumentOutOfRangeException(nameof(health), "Здоровье не может быть отрицательным.");
+    }
+
     public override string ToString() =>
         $"{Login,-12} | lvl={Level,3} | hp={Health,4} | online={IsOnline}";
 }
+
 public class GameServer
 {
     private readonly List<Character> _playersList = new();
     private readonly Dictionary<string, Character> _playersByLogin = new(StringComparer.OrdinalIgnoreCase);
-    public IReadOnlyList<Character> AllPlayers => _playersList;
+
+    public IReadOnlyList<Character> AllPlayers => _playersList.AsReadOnly();
+
     public Character Connect(string login, int level, int health, bool isOnline = true)
     {
         if (_playersByLogin.ContainsKey(login))
-        {
             throw new InvalidOperationException($"Игрок '{login}' уже есть на сервере");
-        }
 
         var player = new Character(login, level, health, isOnline);
         _playersList.Add(player);
         _playersByLogin.Add(player.Login, player);
         return player;
     }
+
     public bool Disconnect(string login)
     {
-        if (!_playersByLogin.TryGetValue(login, out var player)) 
+        if (!_playersByLogin.TryGetValue(login, out var player))
             return false;
+
         player.IsOnline = false;
         return true;
     }
+
     public void PrintAll()
     {
         if (_playersList.Count == 0)
@@ -58,54 +89,69 @@ public class GameServer
             Console.WriteLine("Список игроков пуст.");
             return;
         }
-        foreach (var p in _playersList)
-            Console.WriteLine(p);
+
+        foreach (var player in _playersList)
+            Console.WriteLine(player);
     }
-    public Character? FindByLogin(string login) => _playersByLogin.TryGetValue(login, out var p) ? p : null;
+
+    public Character? FindByLogin(string login) =>
+        _playersByLogin.TryGetValue(login, out var player) ? player : null;
 
     public Character? FindByLoginInList(string login)
     {
-        foreach (var p in _playersList)
+        foreach (var player in _playersList)
         {
-            if (String.Equals(p.Login, login, StringComparison.OrdinalIgnoreCase))
-                return p;
+            if (String.Equals(player.Login, login, StringComparison.OrdinalIgnoreCase))
+                return player;
         }
+
         return null;
     }
+
     public bool UpdateStats(string login, int? newLevel = null, int? newHealth = null)
     {
-        if (!_playersByLogin.TryGetValue(login,out var p)) 
+        if (!_playersByLogin.TryGetValue(login, out var player))
             return false;
-        if (newLevel.HasValue) 
-            p.Level = newLevel.Value;
-        if (newHealth.HasValue) 
-            p.Health = newHealth.Value;
+
+        if (newLevel.HasValue)
+            player.SetLevel(newLevel.Value);
+
+        if (newHealth.HasValue)
+            player.SetHealth(newHealth.Value);
+
         return true;
     }
+
     public void ShowInfo(string login)
     {
-        var p = FindByLogin(login);
-        Console.WriteLine(p is null ? $"Игрок '{login}' не найден." : p.ToString());
+        var player = FindByLogin(login);
+        Console.WriteLine(player is null ? $"Игрок '{login}' не найден." : player.ToString());
     }
+
     public static GameServer Load(string path)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("Файл с игроками не найден.", path);
+
         var server = new GameServer();
         foreach (var raw in File.ReadAllLines(path))
         {
             var line = raw.Trim();
-            if (line.Length == 0 || line.StartsWith("#")) continue;
+            if (line.Length == 0 || line.StartsWith("#"))
+                continue;
+
             var parts = line.Split('|');
             if (parts.Length != 4)
                 throw new FormatException($"Ожидалось 4 поля, получено {parts.Length}: '{line}'");
-            var login = parts[0];
-            var level = int.Parse(parts[1], CultureInfo.InvariantCulture);
-            var health = int.Parse(parts[2], CultureInfo.InvariantCulture);
-            var online = bool.Parse(parts[3]);
+
+            var login = parts[0].Trim();
+            var level = int.Parse(parts[1].Trim(), CultureInfo.InvariantCulture);
+            var health = int.Parse(parts[2].Trim(), CultureInfo.InvariantCulture);
+            var online = bool.Parse(parts[3].Trim());
 
             server.Connect(login, level, health, online);
         }
+
         return server;
     }
 }
@@ -113,12 +159,13 @@ public class GameServer
 public class Program
 {
     private static GameServer _server = null!;
+
     public static void Main()
     {
         try
         {
             _server = GameServer.Load("players.csv");
-            Console.WriteLine($"Сервер запущен.");
+            Console.WriteLine("Сервер запущен.");
         }
         catch (Exception ex)
         {
@@ -160,7 +207,6 @@ public class Program
             Console.ReadLine();
         }
     }
-
 
     private static void PrintMenu()
     {
@@ -212,8 +258,8 @@ public class Program
         Console.Write("Логин: ");
         var login = Console.ReadLine()!.Trim();
 
-        var p = _server.FindByLogin(login);
-        Console.WriteLine(p is null ? "Не найден." : p.ToString());
+        var player = _server.FindByLogin(login);
+        Console.WriteLine(player is null ? "Не найден." : player.ToString());
     }
 
     private static void UpdatePlayer()
@@ -254,6 +300,7 @@ public class Program
         Console.Write("Количество повторов (по умолчанию 100000): ");
         var input = Console.ReadLine()?.Trim();
         var iterations = string.IsNullOrEmpty(input) ? 100_000 : int.Parse(input);
+        ValidateIterations(iterations);
 
         RunBenchmark(_server, login, iterations, "загруженный players.csv");
     }
@@ -269,12 +316,13 @@ public class Program
         Console.Write("Количество повторов (по умолчанию 10000): ");
         var itInput = Console.ReadLine()?.Trim();
         var iterations = string.IsNullOrEmpty(itInput) ? 10_000 : int.Parse(itInput);
+        ValidateIterations(iterations);
 
         Console.WriteLine($"Генерация {count} игроков...");
-        var big = BuildStressServer(count);
+        var stressServer = BuildStressServer(count);
         Console.WriteLine("Готово.");
 
-        RunBenchmark(big, login, iterations, $"стресс-сервер на {count} игроков");
+        RunBenchmark(stressServer, login, iterations, $"стресс-сервер на {count} игроков");
     }
 
     private static void TestListSearch()
@@ -284,18 +332,15 @@ public class Program
 
         Console.Write("Количество повторов: ");
         var iterations = int.Parse(Console.ReadLine()!.Trim());
+        ValidateIterations(iterations);
 
-        var sw = Stopwatch.StartNew();
-        Character? found = null;
-        for (var i = 0; i < iterations; i++)
-            found = _server.FindByLoginInList(login);
-        sw.Stop();
+        var (listMs, found) = Measure(() => _server.FindByLoginInList(login), iterations);
 
-        Console.WriteLine($"Поиск по LIST (линейный, O(n))");
+        Console.WriteLine("Поиск по LIST (линейный, O(n))");
         Console.WriteLine($"  Логин:      {login}");
         Console.WriteLine($"  Повторов:   {iterations}");
-        Console.WriteLine($"  Время:      {sw.Elapsed.TotalMilliseconds:F3} мс");
-        Console.WriteLine($"  В среднем:  {sw.Elapsed.TotalMilliseconds * 1000 / iterations:F6} мкс/поиск");
+        Console.WriteLine($"  Время:      {listMs:F3} мс");
+        Console.WriteLine($"  В среднем:  {listMs * 1000 / iterations:F6} мкс/поиск");
         Console.WriteLine($"  Найден:     {(found is null ? "нет" : found.Login)}");
     }
 
@@ -306,20 +351,18 @@ public class Program
 
         Console.Write("Количество повторов: ");
         var iterations = int.Parse(Console.ReadLine()!.Trim());
+        ValidateIterations(iterations);
 
-        var sw = Stopwatch.StartNew();
-        Character? found = null;
-        for (var i = 0; i < iterations; i++)
-            found = _server.FindByLogin(login);
-        sw.Stop();
+        var (dictMs, found) = Measure(() => _server.FindByLogin(login), iterations);
 
-        Console.WriteLine($"Поиск по DICTIONARY (хеш-таблица, O(1))");
+        Console.WriteLine("Поиск по DICTIONARY (хеш-таблица, O(1))");
         Console.WriteLine($"  Логин:      {login}");
         Console.WriteLine($"  Повторов:   {iterations}");
-        Console.WriteLine($"  Время:      {sw.Elapsed.TotalMilliseconds:F3} мс");
-        Console.WriteLine($"  В среднем:  {sw.Elapsed.TotalMilliseconds * 1000 / iterations:F6} мкс/поиск");
+        Console.WriteLine($"  Время:      {dictMs:F3} мс");
+        Console.WriteLine($"  В среднем:  {dictMs * 1000 / iterations:F6} мкс/поиск");
         Console.WriteLine($"  Найден:     {(found is null ? "нет" : found.Login)}");
     }
+
     private static void TestComparison()
     {
         Console.Write("Логин: ");
@@ -327,6 +370,7 @@ public class Program
 
         Console.Write("Количество повторов: ");
         var iterations = int.Parse(Console.ReadLine()!.Trim());
+        ValidateIterations(iterations);
 
         Console.WriteLine();
         Console.WriteLine($"{"Коллекция",-14} {"Время, мс",12} {"мкс/поиск",14} {"Сложность",10}");
@@ -339,14 +383,14 @@ public class Program
         Console.WriteLine($"{"Dictionary",-14} {dictMs,12:F3} {dictMs * 1000 / iterations,14:F6} {"O(1)",10}");
 
         Console.WriteLine(new string('-', 56));
-        if (dictMs > 0)
-            Console.WriteLine($"Словарь быстрее в {listMs / dictMs:F1} раз.");
+        PrintSpeedComparison(listMs, dictMs);
         Console.WriteLine($"Найдено: List={listFound?.Login ?? "нет"}, Dictionary={dictFound?.Login ?? "нет"}");
     }
 
-
     private static void RunBenchmark(GameServer server, string login, int iterations, string label)
     {
+        ValidateIterations(iterations);
+
         Console.WriteLine();
         Console.WriteLine($"=== Замер поиска: {label} ===");
         Console.WriteLine($"Игроков на сервере: {server.AllPlayers.Count}, повторов: {iterations}");
@@ -358,12 +402,28 @@ public class Program
         Console.WriteLine($"[List]       {listMs,10:F3} мс   (найден: {listFound?.Login ?? "нет"})");
         Console.WriteLine($"[Dictionary] {dictMs,10:F3} мс   (найден: {dictFound?.Login ?? "нет"})");
 
-        if (dictMs > 0)
+        PrintSpeedComparison(listMs, dictMs);
+    }
+
+    private static void PrintSpeedComparison(double listMs, double dictMs)
+    {
+        if (dictMs < listMs && dictMs > 0)
             Console.WriteLine($"Словарь быстрее в {listMs / dictMs:F1} раз.");
+        else if (listMs < dictMs && listMs > 0)
+            Console.WriteLine($"Список быстрее в {dictMs / listMs:F1} раз.");
+        else
+            Console.WriteLine("Время выполнения сопоставимо.");
+    }
+
+    private static void ValidateIterations(int iterations)
+    {
+        if (iterations <= 0)
+            throw new ArgumentOutOfRangeException(nameof(iterations), "Количество повторов должно быть больше нуля.");
     }
 
     private static (double ms, Character? found) Measure(Func<Character?> search, int iterations)
     {
+        ValidateIterations(iterations);
         search();
 
         var sw = Stopwatch.StartNew();
@@ -376,10 +436,9 @@ public class Program
 
     private static GameServer BuildStressServer(int count)
     {
-        var s = new GameServer();
+        var stressServer = new GameServer();
         for (var i = 0; i < count; i++)
-            s.Connect($"player_{i}", i % 100 + 1, 100, i % 2 == 0);
-        return s;
+            stressServer.Connect($"player_{i}", i % 100 + 1, 100, i % 2 == 0);
+        return stressServer;
     }
-
 }
