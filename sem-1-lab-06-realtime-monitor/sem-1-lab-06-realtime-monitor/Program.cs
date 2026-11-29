@@ -1,8 +1,10 @@
 ﻿using System;
+using System.IO;
 using System.Timers;
+
 namespace lab6;
 
-public class ServerMonitor
+public class ServerMonitor : IDisposable
 {
     private readonly Random _random = new();
     private readonly System.Timers.Timer _timer;
@@ -13,9 +15,12 @@ public class ServerMonitor
 
     public event Action<double, double, double>? DataReceived;
 
-    public ServerMonitor()
+    public ServerMonitor(double intervalMs = 1000)
     {
-        _timer = new System.Timers.Timer(1000);
+        _timer = new System.Timers.Timer(intervalMs)
+        {
+            AutoReset = true
+        };
         _timer.Elapsed += (_, _) => GenerateData();
     }
 
@@ -44,11 +49,19 @@ public class ServerMonitor
             Math.Round(_ram, 1),
             Math.Round(_temperature, 1));
     }
+
     public void RenderGraph()
     {
         Program.RenderGraph();
     }
+
+    public void Dispose()
+    {
+        _timer.Stop();
+        _timer.Dispose();
+    }
 }
+
 public class Monitor : ServerMonitor
 {
     public static string[] RenderGraph(double[] data) => Program.RenderGraph(data);
@@ -56,17 +69,20 @@ public class Monitor : ServerMonitor
 
 public class Program
 {
+    private static readonly object _syncLock = new();
     private static double[] cpuHi = new double[20];
     private static double[] tHi = new double[20];
     private static double[] ramHi = new double[20];
     private static int index = 0;
     private static int count = 0;
+
     public const int GraphWidth = 20;
     public const int GraphHeight = 15;
+    private const string LogFilePath = "measurements.txt";
 
     public static void Main()
     {
-        var monitor = new ServerMonitor();
+        using var monitor = new ServerMonitor(1000);
         monitor.DataReceived += OnDataReceived;
         monitor.Start();
 
@@ -80,40 +96,86 @@ public class Program
 
     public static void OnDataReceived(double cpu, double ram, double temperature)
     {
-        cpuHi[index] = cpu;
-        ramHi[index] = ram;
-        tHi[index] = temperature;
-        index = (index + 1) % 20;
-        if (count < 20)
-            count++;
+        double[] snapshotCpu;
+        int snapshotCount;
+        int snapshotIndex;
+
+        lock (_syncLock)
+        {
+            cpuHi[index] = cpu;
+            ramHi[index] = ram;
+            tHi[index] = temperature;
+
+            index = (index + 1) % GraphWidth;
+            if (count < GraphWidth)
+                count++;
+
+            snapshotCpu = (double[])cpuHi.Clone();
+            snapshotCount = count;
+            snapshotIndex = index;
+
+            try
+            {
+                File.AppendAllText(LogFilePath, $"{cpu}|{ram}|{temperature}{Environment.NewLine}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Ошибка записи в файл: {ex.Message}");
+            }
+
+            RenderConsoleView(cpu, ram, temperature, snapshotCpu, snapshotCount, snapshotIndex);
+        }
+    }
+
+    private static void RenderConsoleView(
+        double currentCpu,
+        double currentRam,
+        double currentTemp,
+        double[] bufferCpu,
+        int itemCount,
+        int nextIndex)
+    {
         try
         {
-            File.AppendAllText("measurements.txt", $"{cpu}|{ram}|{temperature}{Environment.NewLine}");
+            if (!Console.IsOutputRedirected)
+            {
+                Console.SetCursorPosition(0, 2);
+            }
         }
-        catch (Exception ex)
+        catch (IOException)
         {
-            Console.WriteLine($"Ошибка: {ex.Message}");
+            
         }
-        DrawDashboard(cpu, ram, temperature);
-        RenderGraph();
-    }
+        catch (ArgumentOutOfRangeException)
+        {
 
-    private static void DrawDashboard(double currentCpu, double currentRam, double currentTemp)
-    {
-        Console.SetCursorPosition(0, 2);
+        }
 
-        Console.WriteLine($"Текущие значения:");
-        Console.WriteLine($"CPU:         {currentCpu,5:F1}%   ");
-        Console.WriteLine($"RAM:         {currentRam,5:F1}%   ");
-        Console.WriteLine($"Temperature: {currentTemp,5:F1} °C ");
+        Console.WriteLine("Текущие значения:               ");
+        Console.WriteLine($"CPU:         {currentCpu,5:F1}%            ");
+        Console.WriteLine($"RAM:         {currentRam,5:F1}%            ");
+        Console.WriteLine($"Temperature: {currentTemp,5:F1} °C          ");
         Console.WriteLine();
+
+        RenderGraph(bufferCpu, itemCount, nextIndex);
     }
+
     public static void RenderGraph()
     {
-        var values = new double[count];
-        int start = (count < GraphWidth) ? 0 : index;
-        for (int i = 0; i < count; i++)
-            values[i] = cpuHi[(start + i) % GraphWidth];
+        lock (_syncLock)
+        {
+            RenderGraph(cpuHi, count, index);
+        }
+    }
+
+    private static void RenderGraph(double[] bufferCpu, int itemCount, int nextIndex)
+    {
+        var values = new double[itemCount];
+        int start = (itemCount < GraphWidth) ? 0 : nextIndex;
+        for (int i = 0; i < itemCount; i++)
+        {
+            values[i] = bufferCpu[(start + i) % GraphWidth];
+        }
 
         var columns = RenderGraph(values);
 
@@ -131,6 +193,7 @@ public class Program
         Console.WriteLine("+" + new string('-', GraphWidth) + "+");
         Console.WriteLine();
     }
+
     public static string[] RenderGraph(double[] data)
     {
         var columns = new string[GraphWidth];
@@ -141,9 +204,11 @@ public class Program
                 columns[i] = new string(' ', GraphHeight);
             return columns;
         }
+
         int take = Math.Min(data.Length, GraphWidth);
         int offset = GraphWidth - take;
         var values = new double[GraphWidth];
+
         for (int i = 0; i < take; i++)
             values[offset + i] = data[data.Length - take + i];
 
