@@ -124,7 +124,6 @@ public class MapTests
         Assert.That(m.Player.Pos, Is.EqualTo(new Position(0, 0)));
     }
 
-    // ---------- 6. Сохранение ----------
 
     [Test]
     public void Save_WritesExpectedFormat()
