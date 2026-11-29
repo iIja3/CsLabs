@@ -1,0 +1,8 @@
+Root
+BEGIN A
+  BEGIN C
+  BEGIN В
+  END
+END
+BEGIN В
+END
