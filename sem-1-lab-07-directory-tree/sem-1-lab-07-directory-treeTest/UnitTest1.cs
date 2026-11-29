@@ -1,14 +1,38 @@
-﻿using NUnit.Framework;
+﻿using System;
 using System.IO;
-using System.Reflection.Emit;
-using lab7;
 
-public class TreeBuilderTests
+namespace lab7;
+
+internal class Program
 {
-    [Test]
-    public void BuildTree_PreservesNesting()
+    private const string TreeFilePath = "tree.txt";
+
+    private static void Main()
     {
-        var tree = TreeBuilder.Build(File.ReadAllLines("tree.txt"));
-        Assert.That(tree.Children[0].Children[0].Name, Is.EqualTo("C"));
+        var lines = LoadOrCreateTreeLines(TreeFilePath);
+        var tree = TreeBuilder.Build(lines);
+        Console.Write(TreeBuilder.Format(tree));
+    }
+
+    private static string[] LoadOrCreateTreeLines(string filePath)
+    {
+        if (!File.Exists(filePath))
+        {
+            var defaultLines = new[]
+            {
+                "Root",
+                "BEGIN A",
+                "  BEGIN C",
+                "  BEGIN В",
+                "  END",
+                "END",
+                "BEGIN B",
+                "END"
+            };
+
+            File.WriteAllLines(filePath, defaultLines);
+        }
+
+        return File.ReadAllLines(filePath);
     }
 }

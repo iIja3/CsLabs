@@ -1,106 +1,169 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 
 namespace lab7;
 
-internal class Program
+public sealed class TreeNode
 {
-    // Current line in file
-    private static int _lineIndex;
-
-    // Current nesting level
-    private static int _depth;
-
-    // File content
-    private static string[] _lines = null!;
-
-    private static void Main()
+    public TreeNode(string name)
     {
-        _lines = File.ReadAllLines("tree.txt");
-
-        if (_lines.Length > 0)
-        {
-            Console.WriteLine(_lines[0]);
-        }
-
-        _lineIndex = 1;
-
-        PrintTree();
-
-        Console.ReadLine();
+        Name = name;
     }
 
-    private static void PrintTree()
+    public string Name { get; }
+
+    public List<TreeNode> Children { get; } = new();
+}
+
+public static class TreeBuilder
+{
+    private static readonly string[] DefaultTreeLines =
+    [
+        "Root",
+        "BEGIN A",
+        "  BEGIN C",
+        "  BEGIN В",
+        "  END",
+        "END",
+        "BEGIN В",
+        "END"
+    ];
+
+    public static string[] LoadOrCreateLines(string filePath)
     {
-        while (_lineIndex < _lines.Length)
+        if (string.IsNullOrWhiteSpace(filePath))
         {
-            var line = _lines[_lineIndex].Trim();
+            throw new ArgumentException("Путь к файлу не может быть пустым.", nameof(filePath));
+        }
+
+        var directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        if (!File.Exists(filePath))
+        {
+            File.WriteAllLines(filePath, DefaultTreeLines);
+        }
+
+        return File.ReadAllLines(filePath);
+    }
+
+    public static TreeNode BuildFromFile(string filePath)
+    {
+        var lines = LoadOrCreateLines(filePath);
+        return Build(lines);
+    }
+
+    public static TreeNode Build(string[] lines)
+    {
+        if (lines is null)
+        {
+            throw new ArgumentNullException(nameof(lines));
+        }
+
+        var lineIndex = 0;
+
+        while (lineIndex < lines.Length && string.IsNullOrWhiteSpace(lines[lineIndex]))
+        {
+            lineIndex++;
+        }
+
+        if (lineIndex >= lines.Length)
+        {
+            throw new InvalidOperationException("Входной файл дерева пуст.");
+        }
+
+        var rootName = lines[lineIndex].Trim();
+        if (string.IsNullOrEmpty(rootName) || rootName == "END" || rootName.StartsWith("BEGIN ", StringComparison.Ordinal))
+        {
+            throw new FormatException(
+                $"Некорректная строка {lineIndex + 1}: \"{lines[lineIndex]}\". Ожидалось имя корневого узла.");
+        }
+
+        var root = new TreeNode(rootName);
+        lineIndex++;
+
+        PopulateChildren(lines, ref lineIndex, root);
+
+        return root;
+    }
+
+    public static string Format(TreeNode root)
+    {
+        if (root is null)
+        {
+            throw new ArgumentNullException(nameof(root));
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine(root.Name);
+        AppendFormattedChildren(root.Children, string.Empty, sb);
+        return sb.ToString();
+    }
+
+    private static void PopulateChildren(string[] lines, ref int lineIndex, TreeNode parent)
+    {
+        while (lineIndex < lines.Length)
+        {
+            var rawLine = lines[lineIndex];
+            var line = rawLine.Trim();
 
             if (string.IsNullOrEmpty(line))
             {
-                _lineIndex++;
+                lineIndex++;
                 continue;
             }
 
             if (line == "END")
             {
-                _depth--;
-                _lineIndex++;
+                lineIndex++;
                 return;
             }
 
-            if (line.StartsWith("BEGIN "))
+            if (line.StartsWith("BEGIN ", StringComparison.Ordinal))
             {
                 var name = line.Substring(6).Trim();
-                var isLast = CheckIfLast(_lineIndex);
-                var branchSymbol = isLast ? "└─" : "├─";
+                var child = new TreeNode(name);
+                parent.Children.Add(child);
 
-                Console.Write(GetIndent());
-                Console.WriteLine(branchSymbol + name);
-
-                _depth++;
-                _lineIndex++;
-
-                PrintTree();
+                lineIndex++;
+                PopulateChildren(lines, ref lineIndex, child);
+                continue;
             }
+
+            throw new FormatException(
+                $"Неизвестная строка {lineIndex + 1}: \"{rawLine}\". Ожидалось BEGIN <имя>, END или пустая строка.");
         }
     }
-    private static bool CheckIfLast(int currentIndex)
+
+    private static void AppendFormattedChildren(IReadOnlyList<TreeNode> children, string indent, StringBuilder sb)
     {
-        int depth = 0;
-        int i = currentIndex + 1;
-
-        while (i < _lines.Length)
+        for (var i = 0; i < children.Count; i++)
         {
-            var line = _lines[i].Trim();
+            var isLast = i == children.Count - 1;
+            var branchSymbol = isLast ? "└─" : "├─";
+            var node = children[i];
 
-            if (line.StartsWith("BEGIN "))
-            {
-                if (depth == 0) 
-                    return false;
-                depth++;
-            }
-            else if (line == "END")
-            {
-                if (depth == 0) 
-                    return true;
-                depth--;
-            }
-            i++;
+            sb.Append(indent);
+            sb.Append(branchSymbol);
+            sb.AppendLine(node.Name);
+
+            var nextIndent = indent + (isLast ? "  " : "│ ");
+            AppendFormattedChildren(node.Children, nextIndent, sb);
         }
-
-        return true;
     }
+}
+internal class Program
+{
+    private const string TreeFilePath = "tree.txt";
 
-    private static string GetIndent()
+    private static void Main()
     {
-        var result = "";
-
-        for (var i = 1; i <= _depth; i++)
-        {
-            result += "│ ";
-        }
-
-        return result;
+        var tree = TreeBuilder.BuildFromFile(TreeFilePath);
+        Console.Write(TreeBuilder.Format(tree));
     }
 }
