@@ -1,6 +1,6 @@
 ﻿using System.IO;
 using NUnit.Framework;
-using lab12;
+using sem_1_lab_12_game_world;
 public class WorldTests
 {
     [Test]
